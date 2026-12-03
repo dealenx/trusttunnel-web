@@ -7,6 +7,7 @@
 Панель + сам VPN-endpoint в одном образе. Без тарифов, баланса, биллинга и нод —
 зашёл, создал конфиг, скачал, подключился.
 
+[![Deploy with Dokploy](https://img.shields.io/badge/Deploy_with_Dokploy-black)](https://dealenx.github.io/Dokployfile/dealenx/trusttunnel-web)
 [![build](https://github.com/Ttolyanich/trusttunnel-web/actions/workflows/build.yml/badge.svg)](https://github.com/Ttolyanich/trusttunnel-web/actions/workflows/build.yml)
 ![docker](https://img.shields.io/badge/docker-single%20container-2f6bff)
 ![python](https://img.shields.io/badge/python-3.12-3776ab)
