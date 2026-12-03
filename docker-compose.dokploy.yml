@@ -9,10 +9,12 @@ services:
       - "8443:8443/tcp"
       - "8443:8443/udp"
     environment:
-      - PANEL_DOMAIN=${PANEL_DOMAIN}
-      - ADMIN_EMAIL=${ADMIN_EMAIL}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
-      - ACME_JSON=${ACME_JSON}
+      # Значения с дефолтами: пустой Environment-таб больше не ломает импорт.
+      - PANEL_DOMAIN=${PANEL_DOMAIN:-}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin12345}
+      # acme.json Traefik смонтирован каталогом ниже — путь фиксирован.
+      - ACME_JSON=/dokploy/traefik/acme.json
     volumes:
       - trusttunnel-data:/data
       - /etc/dokploy/traefik/dynamic:/dokploy/traefik:ro

@@ -8,7 +8,6 @@ env = [
   "PANEL_DOMAIN=${main_domain}",
   "ADMIN_EMAIL=${admin_email}",
   "ADMIN_PASSWORD=${admin_password}",
-  "ACME_JSON=/dokploy/traefik/acme.json",
 ]
 
 [[config.domains]]
