@@ -7,12 +7,17 @@
 #
 # Вариант "letsencrypt" (панель НЕ за прокси): раскомментируйте порты 80/443
 # и смонтируйте /etc/letsencrypt на запись (без :ro) — certbot выпустит серт сам.
+#
+# Состояние — в именованном томе (docker volume), не в ./data: бэкап и перенос
+# не зависят от каталога, из которого запущен compose.
+#   docker run --rm -v trusttunnel-web_data:/data -v "$PWD":/out alpine \
+#     tar czf /out/ttweb.tgz -C /data .
 
 services:
   trusttunnel-web:
     build: .
     # или готовый образ:
-    # image: ghcr.io/ttolyanich/trusttunnel-web:latest
+    # image: ghcr.io/dealenx/trusttunnel-web:latest
     container_name: trusttunnel-web
     restart: unless-stopped
     env_file: .env
@@ -22,6 +27,9 @@ services:
       - "8443:8443/udp"
       # - "80:80"                # нужен для режима letsencrypt (выпуск/продление)
     volumes:
-      - ./data:/data                                  # SQLite + рантайм
-      - /etc/letsencrypt:/etc/letsencrypt:ro          # серты хоста (режим external)
-      # - /etc/letsencrypt:/etc/letsencrypt            # на запись — для режима letsencrypt
+      - data:/data                              # SQLite + рантайм + импорт из acme.json
+      - /etc/letsencrypt:/etc/letsencrypt:ro    # серты хоста (режим external)
+      # - /etc/letsencrypt:/etc/letsencrypt     # на запись — для режима letsencrypt
+
+volumes:
+  data:

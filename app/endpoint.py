@@ -7,8 +7,12 @@
     перечитывает — только TLS-hosts; проверено на бою в исходном проекте);
   • при смене домена/продлении сертификата делает SIGHUP (без разрыва сессий);
   • читает сертификаты из CERT_DIR/live/<domain>/ (режим external, за nginx)
-    либо из выпущенных certbot'ом (режим letsencrypt) — путь один и тот же.
+    либо из выпущенных certbot'ом (режим letsencrypt) — путь один и тот же;
+  • в Dokploy серт панели лежит только в acme.json Traefik — импортируем его
+    в DATA_DIR/certs (ACME_JSON).
 """
+import base64
+import json
 import os
 import signal
 import subprocess
@@ -71,24 +75,87 @@ def _live_dir() -> Path:
     return Path(config.CERT_DIR) / "live"
 
 
-def scan_cert_domains() -> list[str]:
-    """Домены, для которых в CERT_DIR/live/<domain>/ есть fullchain.pem + privkey.pem."""
-    live = _live_dir()
-    out: list[str] = []
-    try:
-        for entry in sorted(live.iterdir()):
-            if not entry.is_dir():
-                continue
-            if (entry / "fullchain.pem").exists() and (entry / "privkey.pem").exists():
-                out.append(entry.name)
-    except OSError:
-        pass
-    return out
+def _acme_dir() -> Path:
+    """Куда раскладываем PEM'ы из acme.json (Traefik в Dokploy держит серт только там)."""
+    return Path(config.DATA_DIR) / "certs"
 
 
 def cert_paths(domain: str) -> tuple[Path, Path]:
+    """PEM'ы домена: сначала CERT_DIR/live (certbot/хост), иначе импорт из acme.json."""
     d = _live_dir() / domain
+    fc, pk = d / "fullchain.pem", d / "privkey.pem"
+    if fc.exists() and pk.exists():
+        return fc, pk
+    d = _acme_dir() / domain
     return d / "fullchain.pem", d / "privkey.pem"
+
+
+def _acme_entries() -> dict[str, tuple[bytes, bytes]]:
+    """domain → (certificate PEM, key PEM) из acme.json; пусто, если файла нет."""
+    path = Path(config.ACME_JSON) if config.ACME_JSON else None
+    if not path or not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"[cert] cannot read acme.json: {e}")
+        return {}
+    out: dict[str, tuple[bytes, bytes]] = {}
+    for resolver in data.values():
+        for item in (resolver or {}).get("Certificates") or []:
+            dom = item.get("domain")
+            if isinstance(dom, dict):
+                names = [dom.get("main") or ""] + list(dom.get("sans") or [])
+            else:
+                names = [str(dom or "")]
+            if not item.get("certificate") or not item.get("key"):
+                continue
+            try:
+                pem = base64.b64decode(item["certificate"])
+                key = base64.b64decode(item["key"])
+            except (ValueError, TypeError):
+                continue
+            for name in filter(None, names):
+                out[name.strip()] = (pem, key)
+    return out
+
+
+def sync_acme_certs() -> None:
+    """Разложить сертификаты из acme.json в DATA_DIR/certs (только при изменении)."""
+    for domain, (pem, key) in _acme_entries().items():
+        live_fc = _live_dir() / domain / "fullchain.pem"
+        if live_fc.exists():  # certbot-овский серт на месте — его и читаем, не дублируем
+            continue
+        target = _acme_dir() / domain
+        changed = False
+        for name, content in (("fullchain.pem", pem), ("privkey.pem", key)):
+            path = target / name
+            try:
+                if path.exists() and path.read_bytes() == content:
+                    continue
+                target.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(path.suffix + ".tmp")
+                tmp.write_bytes(content)
+                os.replace(tmp, path)
+                path.chmod(0o600)
+                changed = True
+            except OSError as e:
+                print(f"[cert] cannot write {path}: {e}")
+        if changed:
+            print(f"[cert] imported {domain} from acme.json")
+
+
+def scan_cert_domains() -> list[str]:
+    """Домены, для которых есть полный PEM: CERT_DIR/live либо импорт из acme.json."""
+    found: set[str] = set()
+    for base in (_live_dir(), _acme_dir()):
+        try:
+            for entry in base.iterdir():
+                if (entry / "fullchain.pem").exists() and (entry / "privkey.pem").exists():
+                    found.add(entry.name)
+        except OSError:
+            pass
+    return sorted(found)
 
 
 def cert_present(domain: str) -> bool:
@@ -270,6 +337,10 @@ class EndpointManager:
             write_vpn_toml(port)
             creds_changed = write_credentials_toml(db.active_credentials())
 
+            # Dokploy: серт панели живёт только в acme.json Traefik — вытаскиваем PEM.
+            if config.ACME_JSON:
+                sync_acme_certs()
+
             # Режим letsencrypt: пытаемся выпустить серт, если его ещё нет.
             if domain and settings.get("cert_mode") == "letsencrypt" and not cert_present(domain):
                 ensure_letsencrypt(domain, settings.get("le_email", ""))
@@ -381,7 +452,14 @@ class EndpointManager:
                 try:
                     if db.get_setting("cert_mode") == "letsencrypt" and ticks % renew_every == 0:
                         renew_letsencrypt()
+                    if config.ACME_JSON:
+                        sync_acme_certs()  # Traefik продлил серт — подхватываем
                     self._check_cert_renewed()
+                    # Первый деплой: серт появился в acme.json позже старта панели.
+                    if not self._is_running():
+                        settings = db.get_settings()
+                        if cert_present(effective_domain(settings)):
+                            self.reconcile()
                 except Exception as e:  # вотчер не должен падать
                     print(f"[endpoint] cert watcher error: {e}")
 

@@ -1,0 +1,21 @@
+# dokploy: allow-host-ports — VPN (TCP + QUIC/UDP) is not HTTP; clients reach 8443 directly and Traefik cannot route it.
+services:
+  trusttunnel-web:
+    image: ghcr.io/dealenx/trusttunnel-web:latest
+    restart: unless-stopped
+    expose:
+      - 8000 # панель — Traefik терминирует TLS и проксирует сюда
+    ports:
+      - "8443:8443/tcp"
+      - "8443:8443/udp"
+    environment:
+      - PANEL_DOMAIN=${PANEL_DOMAIN}
+      - ADMIN_EMAIL=${ADMIN_EMAIL}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - ACME_JSON=${ACME_JSON}
+    volumes:
+      - trusttunnel-data:/data
+      - /etc/dokploy/traefik/dynamic:/dokploy/traefik:ro
+
+volumes:
+  trusttunnel-data: {}

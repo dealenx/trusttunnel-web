@@ -1,0 +1,17 @@
+[variables]
+main_domain = "${domain}"
+admin_email = "${email}"
+admin_password = "${password:16}"
+
+[config]
+env = [
+  "PANEL_DOMAIN=${main_domain}",
+  "ADMIN_EMAIL=${admin_email}",
+  "ADMIN_PASSWORD=${admin_password}",
+  "ACME_JSON=/dokploy/traefik/acme.json",
+]
+
+[[config.domains]]
+serviceName = "trusttunnel-web"
+port = 8_000
+host = "${main_domain}"

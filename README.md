@@ -39,7 +39,7 @@
 [Регистрация](#регистрация-пользователей) · [Сертификаты](#сертификаты-два-режима) ·
 [Настройки](#настройки-админка) · [Как подключается пользователь](#как-подключается-пользователь) ·
 [Контракт устройства](#контракт-устройства-для-своих-клиентов) ·
-[Переменные окружения](#переменные-окружения) · [Обновление](#обновление) ·
+[Dokploy](#dokploy) · [Переменные окружения](#переменные-окружения) · [Обновление](#обновление) ·
 [Бэкап](#бэкап) · [Диагностика](#диагностика) · [Миграция](#миграция-из-trusttunnel-panel)
 
 ## Архитектура
@@ -71,6 +71,9 @@ docker compose up --build -d
 - Кабинет: `http://<host>:8000/` · Админка: `http://<host>:8000/admin`
 - Войдите в админку под `ADMIN_EMAIL` / `ADMIN_PASSWORD`, откройте **Настройки**,
   задайте домен подключения и сертификат — endpoint поднимется на `:8443`.
+
+Состояние живёт в именованном томе `trusttunnel-web_data` (SQLite, ключ сессий,
+импортированные сертификаты), снаружи он не виден — не зависит от каталога запуска.
 
 ### Порты
 
@@ -145,7 +148,7 @@ server {
 
 | Режим | Когда | Как работает |
 |-------|-------|--------------|
-| **external** (по умолчанию) | Панель за nginx/Caddy, сертификаты уже есть на хосте | Панель **не выпускает** сертификаты, а сканирует `CERT_DIR/live/<домен>/` и предлагает выбрать домен подключения из готовых. Каталог монтируется с хоста (`:ro`). Продление подхватывается автоматически (SIGHUP endpoint). |
+| **external** (по умолчанию) | Панель за nginx/Caddy/Traefik, сертификаты уже есть на хосте | Панель **не выпускает** сертификаты, а сканирует `CERT_DIR/live/<домен>/` и предлагает выбрать домен подключения из готовых. Каталог монтируется с хоста (`:ro`). Продление подхватывается автоматически (SIGHUP endpoint). Если свой серт панели выпускает Traefik, задайте `ACME_JSON` — панель разложит PEM'ы из `acme.json` в `/data/certs` и будет их читать. |
 | **letsencrypt** | Контейнер смотрит в интернет напрямую (порты 80/443) | Панель сама выпускает и продлевает сертификат через `certbot` (standalone) в общий каталог. Требует проброс порта 80. |
 
 **Тумблер «прятать подключение за отдельным доменом»**: если выключен — endpoint
@@ -231,6 +234,37 @@ GUI поверх официального CLI, только Windows и macOS. Li
 знать, насколько он близок. При первом `connect` устройству автоматически заводится
 свой конфиг (`u<id>-xxxx`), так что отзыв устройства не задевает остальные.
 
+## Dokploy
+
+Шаблон для [Dokploy](https://dokploy.com) лежит в репозитории — импорт одной кнопкой:
+
+- **Импорт-payload**: <https://dealenx.github.io/Dokployfile/dealenx/trusttunnel-web>
+  → Base64 в **Compose → Advanced → Import**.
+- Либо вручную: `Dokployfile.yml`, `docker-compose.dokploy.yml`, `template.toml`.
+
+Что делает шаблон при импорте:
+
+| Поле | Значение |
+|---|---|
+| Домен панели | `*.sslip.io` от Dokploy (свой — можно заменить в **Domains**) |
+| `PANEL_DOMAIN` | тот же домен → применяется при первом старте |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | случайные (пароль смените в админке) |
+| `ACME_JSON` | `/dokploy/traefik/acme.json` |
+| Том | `trusttunnel-data:/data` |
+| Порты | `8443/tcp` + `8443/udp` прямо на хосте (VPN не HTTP — Traefik его не проксирует) |
+
+Два шага после импорта:
+
+1. **Domains** → у домена включить **HTTPS** и сертификат **Let's Encrypt**.
+   `template.toml` этого не задаёт: Dokploy берёт `https` из роли пользователя
+   (`templateDomainInput()`), поле в шаблоне игнорируется.
+2. Дождаться, пока Traefik выпустит серт: он ложится в
+   `/etc/dokploy/traefik/dynamic/acme.json`. Панель монтирует этот каталог (`:ro`)
+   и раскладывает PEM'ы в `/data/certs`; вотчер раз в минуту поднимет endpoint сам.
+
+> ⚠️ VPN-endpoint'у нужен проброс **UDP 8443** (QUIC) в firewall хоста.
+> Пока серта нет, панель работает по HTTP — endpoint не стартует (это нормально).
+
 ## Переменные окружения
 
 | Переменная | По умолчанию | Назначение |
@@ -239,6 +273,8 @@ GUI поверх официального CLI, только Windows и macOS. Li
 | `ADMIN_PASSWORD` | `admin12345` | Пароль bootstrap-админа |
 | `CERT_DIR` | `/etc/letsencrypt` | Каталог сертификатов |
 | `PUBLIC_ADDRESS` | — | Адрес сервера по умолчанию |
+| `PANEL_DOMAIN` | — | Домен панели при первом старте (потом — в настройках) |
+| `ACME_JSON` | — | Путь к `acme.json` Traefik: импорт PEM'ов панели |
 | `SECRET_KEY` | авто | Ключ подписи сессий (иначе хранится в `/data`) |
 | `DATA_DIR` | `/data` | Каталог данных (SQLite) |
 | `WIN_INSTALLER` | `/data/downloads/TrustTunnel-Setup.exe` | Установщик нашего Windows-приложения |
@@ -264,16 +300,18 @@ VPN-сессии на пару секунд. Клиенты переподклю
 затрагиваются — заливаются отдельно:
 
 ```bash
-scp TrustTunnel-Setup.exe root@<host>:/opt/trusttunnel-web/data/downloads/
+docker cp TrustTunnel-Setup.exe trusttunnel-web:/data/downloads/
 ```
 
 ## Бэкап
 
-Всё состояние — в томе `/data`: SQLite-база, ключ подписи сессий, файлы приложений.
+Всё состояние — в томе `trusttunnel-web_data`: SQLite-база, ключ подписи сессий,
+файлы приложений, импортированные из `acme.json` сертификаты.
 
 ```bash
 docker compose stop                      # или sqlite3 .backup на живой базе
-tar czf ttweb-$(date +%F).tar.gz -C /opt/trusttunnel-web data
+docker run --rm -v trusttunnel-web_data:/data -v "$PWD":/out alpine \
+    tar czf /out/ttweb-$(date +%F).tar.gz -C /data .
 docker compose start
 ```
 
@@ -314,7 +352,7 @@ docker compose logs -f --tail=200
 внутри контейнера:
 
 ```bash
-cp export.json /opt/trusttunnel-web/data/
+docker cp export.json trusttunnel-web:/data/
 docker exec trusttunnel-web python scripts/import_data.py \
     --db /data/trusttunnel-web.db --input /data/export.json
 ```

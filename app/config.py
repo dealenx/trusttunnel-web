@@ -17,6 +17,12 @@ BOOTSTRAP_ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin12345")
 # Внутри ожидаются подкаталоги live/<domain>/{fullchain.pem,privkey.pem}.
 CERT_DIR = os.environ.get("CERT_DIR", "/etc/letsencrypt")
 
+# acme.json Traefik (Dokploy): оттуда берём готовый серт панели, если PEM'ов нет.
+ACME_JSON = os.environ.get("ACME_JSON", "")
+
+# Домен панели по умолчанию из env, пока админ не задал его в настройках.
+PANEL_DOMAIN = os.environ.get("PANEL_DOMAIN", "")
+
 # Бинарь VPN-endpoint'а и его рабочая директория внутри контейнера.
 ENDPOINT_BIN = os.environ.get("ENDPOINT_BIN", "/opt/trusttunnel/trusttunnel_endpoint")
 ENDPOINT_WORKDIR = os.environ.get("ENDPOINT_WORKDIR", "/opt/trusttunnel")

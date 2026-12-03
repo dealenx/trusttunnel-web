@@ -145,6 +145,12 @@ def init_db() -> None:
             conn.execute(
                 "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (key, value)
             )
+        # Домен панели из env (Dokploy-шаблон): только если админ его ещё не задал.
+        if config.PANEL_DOMAIN:
+            conn.execute(
+                "UPDATE settings SET value = ? WHERE key = 'panel_domain' AND value = ''",
+                (config.PANEL_DOMAIN.strip(),),
+            )
         # Bootstrap-админ — если админов ещё нет.
         n = conn.execute("SELECT COUNT(*) AS c FROM admins").fetchone()["c"]
         if n == 0:

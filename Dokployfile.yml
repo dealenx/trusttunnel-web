@@ -1,0 +1,14 @@
+# Генерирует Base64-payload для импорта в Dokploy:
+# https://dealenx.github.io/Dokployfile/dealenx/trusttunnel-web
+version: "1"
+meta:
+  slug: "trusttunnel-web"
+  name: "TrustTunnel Web"
+  version: "latest"
+  description: "Панель управления VPN TrustTunnel + endpoint в одном контейнере. Сертификат панели берётся из acme.json Traefik; VPN слушает 8443/tcp+udp."
+  tags: ["vpn", "proxy", "panel", "trusttunnel", "dokploy"]
+  links:
+    github: "https://github.com/dealenx/trusttunnel-web"
+template:
+  compose: "docker-compose.dokploy.yml"
+  config: "template.toml"
