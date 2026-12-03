@@ -358,6 +358,9 @@ class EndpointManager:
             if not domain or not cert_present(domain):
                 if not domain:
                     print("[endpoint] no domain configured; endpoint not started")
+                elif config.ACME_JSON:
+                    print(f"[endpoint] certificate for {domain} not in acme.json yet "
+                          f"({config.ACME_JSON}); Traefik issues it after HTTPS domain deploy")
                 else:
                     print(f"[endpoint] certificate for {domain} not found in {config.CERT_DIR}")
                 self._kill()
