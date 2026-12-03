@@ -335,11 +335,20 @@ class EndpointManager:
 
             ensure_rules_toml()
             write_vpn_toml(port)
-            creds_changed = write_credentials_toml(db.active_credentials())
+            creds = db.active_credentials()
+            creds_changed = write_credentials_toml(creds)
 
             # Dokploy: серт панели живёт только в acme.json Traefik — вытаскиваем PEM.
             if config.ACME_JSON:
                 sync_acme_certs()
+
+            # Endpoint паникует на credentials.toml без [[client]] («Not an array of
+            # clients»), а пускать ему некого — держим его выключенным до первого конфига.
+            if not creds:
+                print("[endpoint] no active configs; endpoint not started")
+                self._kill()
+                self._cert_mtime = None
+                return
 
             # Режим letsencrypt: пытаемся выпустить серт, если его ещё нет.
             if domain and settings.get("cert_mode") == "letsencrypt" and not cert_present(domain):

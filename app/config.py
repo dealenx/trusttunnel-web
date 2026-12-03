@@ -10,8 +10,13 @@ RUNTIME_DIR = Path(os.environ.get("RUNTIME_DIR", str(DATA_DIR / "runtime")))
 DB_PATH = os.environ.get("DB_PATH", str(DATA_DIR / "trusttunnel-web.db"))
 
 # Bootstrap-администратор (создаётся при первом старте, если админов нет).
-BOOTSTRAP_ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@example.com")
-BOOTSTRAP_ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin12345")
+# Кавычки снимаем: в `environment: - ADMIN_PASSWORD="x"` docker оставляет их в значении.
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip().strip("\"'")
+
+
+BOOTSTRAP_ADMIN_EMAIL = _env("ADMIN_EMAIL", "admin@example.com")
+BOOTSTRAP_ADMIN_PASSWORD = _env("ADMIN_PASSWORD", "admin12345")
 
 # Каталог с сертификатами Let's Encrypt (режим external — панель за прокси).
 # Внутри ожидаются подкаталоги live/<domain>/{fullchain.pem,privkey.pem}.

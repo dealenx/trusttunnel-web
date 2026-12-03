@@ -161,6 +161,18 @@ def init_db() -> None:
                     security.hash_password(config.BOOTSTRAP_ADMIN_PASSWORD),
                 ),
             )
+        # Ремонт базы, созданной с кавычками в env (ADMIN_PASSWORD="x"): логин и хеш
+        # пароля записались вместе с кавычками, войти было нельзя.
+        for row in conn.execute(
+            "SELECT id, email FROM admins WHERE email LIKE '\"%' OR email LIKE '''%'"
+        ).fetchall():
+            email = row["email"].strip("\"'").lower()
+            conn.execute("UPDATE admins SET email = ? WHERE id = ?", (email, row["id"]))
+            if email == config.BOOTSTRAP_ADMIN_EMAIL.strip().lower():
+                conn.execute(
+                    "UPDATE admins SET password_hash = ? WHERE id = ?",
+                    (security.hash_password(config.BOOTSTRAP_ADMIN_PASSWORD), row["id"]),
+                )
 
 
 # ── Настройки ────────────────────────────────────────────────────────────────
